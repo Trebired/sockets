@@ -8,6 +8,7 @@ const SNAPSHOT_EVENT = "snapshot";
 const QUERY_CHANGED_EVENT = "query:changed";
 const STATE_EVENT = "state";
 const SEND_EVENT = "send";
+const ASK_EVENT = "ask";
 
 type RoomRef = {
   id: string;
@@ -50,6 +51,7 @@ function parseRoom(room: unknown): RoomRef | null {
 }
 
 export {
+  ASK_EVENT,
   CHANGE_EVENT,
   DENIED_EVENT,
   parseRoom,

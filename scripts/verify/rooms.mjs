@@ -104,6 +104,35 @@ async function verifyRevocation(context, ada, adaChanges) {
   await closed;
 }
 
+async function verifyLateAuthorize({ client, running, server, sessionGuard }) {
+  const log = [];
+  const slow = server.createChannel({
+      guard: sessionGuard,
+      namespace: "/slow",
+      rooms: {
+        slow: {
+          activate: (id) => (log.push(`start:${id}`), () => log.push(`stop:${id}`)),
+          authorize: () => wait(200).then(() => true),
+        },
+      },
+  });
+  slow.attach(running.io);
+  const gone = client.connectChannel("/slow", { auth: { user: "ada" }, shared: false, url: running.url });
+  if (!gone.connected()) await nextEvent(gone, "connect");
+  gone.subscribe("slow:1", () => {});
+  await wait(50);
+  gone.close();
+  const left = client.connectChannel("/slow", { auth: { user: "ada" }, shared: false, url: running.url });
+  if (!left.connected()) await nextEvent(left, "connect");
+  const unsubscribe = left.subscribe("slow:2", () => {});
+  await wait(50);
+  unsubscribe();
+  await wait(400);
+  assert.deepEqual(log, [], "a socket that disconnects or unsubscribes during authorize never joins");
+  assert.equal(slow.sockets().length, 1, "the disconnected socket is gone");
+  left.close();
+}
+
 async function verifyRooms({ client, running, server, sessionGuard }) {
   const state = { allowed: new Set(["ada"]), log: [], pushed: [] };
   const channel = boardChannel(server, sessionGuard, state);
@@ -128,6 +157,7 @@ async function verifyRooms({ client, running, server, sessionGuard }) {
   await nextEvent(local, "connect");
   assert.equal(local.connected(), true, "loopbackOnly admits a local socket");
   local.close();
+  await verifyLateAuthorize({ client, running, server, sessionGuard });
 }
 
 export { verifyRooms };

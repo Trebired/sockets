@@ -65,6 +65,20 @@ async function verifyReconnect(channel, target, seen) {
   assert.equal(channel.present("ada"), true);
 }
 
+async function verifyAsk(channel, target) {
+  const ada = (socket) => socket.viewer === "ada";
+  const off = target.answer("disk:size", async(payload) => ({ bytes: payload.size * 2 }));
+  target.answer("broken", () => {
+      throw new Error("no disk");
+  });
+  assert.deepEqual(await channel.ask(ada, "disk:size", { size: 4 }), { data: { bytes: 8 }, ok: true }, "the client's answer comes back");
+  assert.deepEqual(await channel.ask(ada, "broken"), { error: "no disk", ok: false }, "a thrown error comes back as the error");
+  assert.deepEqual(await channel.ask(ada, "missing"), { error: "unknown-ask", ok: false }, "a question without a handler is refused");
+  assert.deepEqual(await channel.ask(() => false, "disk:size"), { error: "no-socket", ok: false }, "no matching socket is reported");
+  off();
+  assert.deepEqual(await channel.ask(ada, "disk:size", { size: 1 }), { error: "unknown-ask", ok: false }, "a removed handler stops answering");
+}
+
 async function verifyLost(channel, target, seen) {
   target.close();
   await until(() => seen.presence.includes("lost:ada"), 1000);
@@ -80,6 +94,7 @@ async function verifyLive({ client, running, server, sessionGuard }) {
   await until(() => target.connected());
   await verifyPublish(channel, target, seen);
   await verifyReconnect(channel, target, seen);
+  await verifyAsk(channel, target);
   await verifyLost(channel, target, seen);
 }
 

@@ -4,6 +4,10 @@ All notable changes to `@trebired/sockets` will be documented here.
 
 This project follows semantic versioning once published.
 
+## Unreleased
+
+- Added server-to-client questions. `channel.ask(filter, name, payload, { timeoutMs })` sends a question to the newest socket that `filter` accepts and resolves to the client's answer, `{ ok: true, data }`, or to `{ ok: false, error }` (`no-socket`, `timeout`, `unknown-ask` or the handler's error). The client registers handlers with `answer(name, handler)`; the handler's return value, awaited, is the answer.
+
 ## 0.3.0
 
 - Added live state. A channel's `state` option declares the keys a client may publish, with `:*` keys matching a prefix. The client's `publish(key, value)` sends a value only when it changed, `unpublish(key)` removes it, and every published key is sent again after a reconnect. The server keeps each socket's values, readable with `channel.stateOf(socket)`.

@@ -1,10 +1,11 @@
-import { CHANGE_EVENT, DENIED_EVENT, parseRoom, roomFor, text } from "#qkhazf8njk4y";
+import { ASK_EVENT, CHANGE_EVENT, DENIED_EVENT, parseRoom, roomFor, text, type RoomReply } from "#qkhazf8njk4y";
 import { bindConnection, type ConnectionState } from "./connection.js";
 import { runGuards } from "./guards.js";
 import { createPresenceTracker, stateOf } from "./live.js";
 import { socketsLog } from "./logging.js";
 import { createRoomRegistry } from "./rooms.js";
 import type {
+  AskOptions,
   Channel,
   ChannelNamespace,
   ChannelOptions,
@@ -52,6 +53,7 @@ function connectionState(options: ChannelOptions, namespace: string): Connection
     pending: new Map(),
     rooms: createRoomRegistry(options, logger),
     sockets: new Map(),
+    tickets: new Map(),
   };
 }
 
@@ -68,13 +70,41 @@ async function reauthorizeSocket(state: ConnectionState, socket: ChannelSocket) 
   return dropped;
 }
 
+const DEFAULT_ASK_TIMEOUT_MS = 10_000;
+
+function askSocket(socket: ChannelSocket, name: string, payload: unknown, timeoutMs: number) {
+  return new Promise<RoomReply>((resolve) => {
+      let settled = false;
+      const finish = (reply: RoomReply) => {
+        if (settled) return;
+        settled = true;
+        globalThis.clearTimeout(timer);
+        resolve(reply);
+      };
+      const timer = globalThis.setTimeout(() => finish({ error: "timeout", ok: false }), timeoutMs);
+      socket.emit?.(ASK_EVENT, { name, payload: payload === undefined ? null : payload }, (reply: unknown) => {
+          const value = reply && typeof reply === "object" ? (reply as RoomReply) : null;
+          finish(value && typeof value.ok === "boolean" ? value : { error: "bad-reply", ok: false });
+      });
+  });
+}
+
 function matching(state: ConnectionState, filter?: SocketFilter) {
   return [...state.sockets.values()].filter((socket) => typeof filter !== "function" || filter(socket));
+}
+
+async function askMatching(state: ConnectionState, filter: SocketFilter, name: unknown, payload?: unknown, options: AskOptions = {}) {
+  const event = text(name);
+  const targets = matching(state, filter);
+  if (!event || !targets.length) return { error: "no-socket", ok: false } as RoomReply<any>;
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : DEFAULT_ASK_TIMEOUT_MS;
+  return (await askSocket(targets[targets.length - 1], event, payload, timeoutMs)) as RoomReply<any>;
 }
 
 function channelApi(state: ConnectionState, guards: SocketGuard[]) {
   let attached: ChannelNamespace | null = null;
   return {
+    ask: (filter: SocketFilter, name: unknown, payload?: unknown, options?: AskOptions) => askMatching(state, filter, name, payload, options),
     attach(server: ChannelServer) {
       if (attached || typeof server?.of !== "function") return false;
       attached = server.of(state.namespace);

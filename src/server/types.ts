@@ -1,5 +1,7 @@
 import type { LoggerAdapterLogger } from "@package/logger-adapter";
 
+import type { RoomReply } from "#qkhazf8njk4y";
+
 type ChannelSocket = {
   data?: Record<string, unknown>;
   disconnect?: (close?: boolean) => unknown;
@@ -81,7 +83,10 @@ type ChannelOptions = {
 type SocketFilter = (socket: ChannelSocket) => boolean;
 type SocketPrepare = (socket: ChannelSocket) => unknown;
 
+type AskOptions = { timeoutMs?: number };
+
 type Channel = {
+  ask: <T = unknown > (filter: SocketFilter, name: unknown, payload?: unknown, options?: AskOptions) => Promise<RoomReply<T>>;
   attach: (server: ChannelServer) => boolean;
   broadcast: (room: unknown, event: unknown, data?: unknown) => boolean;
   defineRoom: (kind: unknown, definition: RoomDefinition) => boolean;
@@ -97,6 +102,7 @@ type Channel = {
 };
 
 export type {
+  AskOptions,
   Channel,
   ChannelContext,
   ChannelNamespace,

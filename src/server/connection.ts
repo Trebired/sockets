@@ -27,6 +27,7 @@ type ConnectionState = {
   pending: Map<string, Promise<void>>;
   rooms: RoomRegistry;
   sockets: Map<string, ChannelSocket>;
+  tickets: Map<string, object>;
 };
 
 const RESERVED_EVENTS = new Set([
@@ -48,8 +49,16 @@ function pendingKey(socket: ChannelSocket, room: string) {
   return `${text(socket.id)}\u0000${room}`;
 }
 
-async function subscribeToRoom(state: ConnectionState, socket: ChannelSocket, room: RoomRef) {
-  if (!(await state.rooms.authorize(socket, room))) {
+function stillWanted(state: ConnectionState, socket: ChannelSocket, key: string, ticket: object) {
+  return state.sockets.get(text(socket.id)) === socket && state.tickets.get(key) === ticket;
+}
+
+async function subscribeToRoom(state: ConnectionState, socket: ChannelSocket, room: RoomRef, ticket: object) {
+  const key = pendingKey(socket, room.room);
+  const allowed = await state.rooms.authorize(socket, room);
+  if (!stillWanted(state, socket, key, ticket)) return;
+  state.tickets.delete(key);
+  if (!allowed) {
     socket.emit?.(DENIED_EVENT, { room: room.room });
     return;
   }
@@ -65,7 +74,9 @@ function handleSubscribe(state: ConnectionState, socket: ChannelSocket, payload:
   const room = parseRoom(objectOf(payload).room);
   if (!room) return Promise.resolve();
   const key = pendingKey(socket, room.room);
-  const pending: Promise<void> = subscribeToRoom(state, socket, room).finally(() => {
+  const ticket = {};
+  state.tickets.set(key, ticket);
+  const pending: Promise<void> = subscribeToRoom(state, socket, room, ticket).finally(() => {
       if (state.pending.get(key) === pending) state.pending.delete(key);
   });
   state.pending.set(key, pending);
@@ -75,6 +86,7 @@ function handleSubscribe(state: ConnectionState, socket: ChannelSocket, payload:
 function handleUnsubscribe(state: ConnectionState, socket: ChannelSocket, payload: unknown) {
   const room = parseRoom(objectOf(payload).room);
   if (!room) return;
+  state.tickets.delete(pendingKey(socket, room.room));
   socket.leave?.(room.room);
   state.rooms.left(socket, room.room);
 }
@@ -128,6 +140,8 @@ function bindConnection(state: ConnectionState, socket: ChannelSocket) {
   bindInbound(state, socket);
   socket.on?.("disconnect", () => {
       state.sockets.delete(text(socket.id));
+      const prefix = pendingKey(socket, "");
+      for (const key of [...state.tickets.keys()]) if (key.startsWith(prefix)) state.tickets.delete(key);
       state.rooms.disconnected(socket);
       state.live.values.delete(text(socket.id));
       state.live.presence.disconnected(socket);

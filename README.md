@@ -73,6 +73,8 @@ On the client, `publish(key, value)` sends a value only when it differs from the
 
 ### Reliable events
 
+`ask(filter, name, payload, { timeoutMs })` on a channel asks one connected client a question and waits for its answer: the newest socket that `filter` accepts gets `name` and `payload`, and the promise resolves to `{ ok: true, data }` with what the client's `answer` handler returned, or `{ ok: false, error }`, where `error` is `no-socket` when no socket matches, `timeout` after `timeoutMs` (10 seconds by default), `unknown-ask` when the client has no handler for `name`, or the message the handler threw. It is the reverse of a room request: a server asking a machine client, such as an agent, for something only that machine can find out.
+
 `send(event, payload)` on the client queues an event for one of the channel's declared `events`. Events go out one at a time in order, each waiting for the server's acknowledgement, which the server gives once the handler has finished. Events queued while disconnected are delivered after the reconnect. The returned promise resolves `true` once the event is delivered, or `false` when the server does not know the event or the queue had to drop it (`outboxLimit`, 1000 by default). `emit` stays the fire-and-forget path for streams where a lost sample does not matter.
 
 ### Presence
@@ -103,11 +105,11 @@ Logs go through `@trebired/logger-adapter` under the `sockets.channel` and `sock
 
 `createChannel`, `broadcast`, `channelOf`, `loopbackOnly`, `isLoopbackAddress`, `reauthorizeAll`, `disconnectAll`, `roomFor`, `parseRoom`, and the types `Channel`, `ChannelOptions`, `ChannelContext`, `ChannelSocket`, `RoomDefinition`, `RoomRequestHandler`, `InboundHandler`, `SocketGuard`, `SocketFilter`.
 
-A channel exposes `attach(io)`, `defineRoom(kind, definition)`, `on(event, handler)`, `broadcast(room, event, data)`, `reauthorize(filter)`, `disconnect(filter)`, `room(kind, id)`, `sockets()` and `namespace`. `withContext(context, run)` wraps every authorize, snapshot, request and inbound handler, for an application that keeps a per-request context.
+A channel exposes `ask(filter, name, payload, options)`, `attach(io)`, `defineRoom(kind, definition)`, `on(event, handler)`, `broadcast(room, event, data)`, `reauthorize(filter)`, `disconnect(filter)`, `room(kind, id)`, `sockets()` and `namespace`. `withContext(context, run)` wraps every authorize, snapshot, request and inbound handler, for an application that keeps a per-request context.
 
 ### `@trebired/sockets/client`
 
-`connectChannel(namespace, { url, auth, shared, socketOptions, ackTimeoutMs })` returns `subscribe(room, listener)`, `request(room, name, payload)`, `emit(event, ...args)`, `emitAck(event, payload)`, `on(event, handler)`, `connected()`, `socket()` and `close()`. `request` resolves to `{ ok, data }` or `{ ok: false, error }`.
+`connectChannel(namespace, { url, auth, shared, socketOptions, ackTimeoutMs })` returns `subscribe(room, listener)`, `request(room, name, payload)`, `answer(name, handler)`, `emit(event, ...args)`, `emitAck(event, payload)`, `on(event, handler)`, `connected()`, `socket()` and `close()`. `request` resolves to `{ ok, data }` or `{ ok: false, error }`.
 
 `openRoom(namespace, room, { snapshotAs })` returns one room as a small event source: `on("connect" | "disconnect" | "connect_error", handler)` relays the connection, `on(event, handler)` receives that room's events by name with their data, `snapshotAs` delivers the snapshot under another event name, and `close()` leaves the room without closing the shared connection.
 

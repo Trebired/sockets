@@ -4,6 +4,7 @@ export { parseRoom, QUERY_CHANGED_EVENT, roomFor } from "#qkhazf8njk4y";
 export { queryRoom } from "./query.js";
 export type { QueryFilter, QueryRenderContext, QueryReply, QueryRoomDefinition } from "./query.js";
 export type {
+  AskOptions,
   Channel,
   ChannelContext,
   ChannelOptions,

@@ -1,5 +1,6 @@
 import { io, type ManagerOptions, type Socket, type SocketOptions } from "socket.io-client";
 import {
+  ASK_EVENT,
   CHANGE_EVENT,
   DENIED_EVENT,
   QUERY_CHANGED_EVENT,
@@ -25,7 +26,10 @@ type ChannelClientOptions = {
   url?: string;
 };
 
+type AskHandler = (payload: unknown) => unknown;
+
 type ChannelClient = {
+  answer: (name: string, handler: AskHandler) => () => void;
   close: () => void;
   connected: () => boolean;
   emit: (event: string, ...args: unknown[]) => void;
@@ -125,30 +129,71 @@ function roomSubscriber(socket: Socket, listeners: Map<string, Set<RoomListener>
   };
 }
 
-function createChannelClient(namespace: string, options: ChannelClientOptions, onClose: () => void): ChannelClient {
-  const socket = io(`${text(options.url)}${namespace}`, {
+function errorText(error: unknown) {
+  return text(error && typeof error === "object" && "message"in error ? (error as Error).message : error) || "answer-failed";
+}
+
+function bindAnswers(socket: Socket, answers: Map<string, AskHandler>) {
+  socket.on(ASK_EVENT, async(input: unknown, ack?: (reply: RoomReply) => void) => {
+      const message = input && typeof input === "object" ? (input as { name?: unknown; payload?: unknown }) : {};
+      const handler = answers.get(text(message.name));
+      if (typeof ack !== "function") return;
+      if (!handler) return ack({ error: "unknown-ask", ok: false });
+      try {
+        ack({ data: await handler(message.payload), ok: true });
+      } catch (error) {
+        ack({ error: errorText(error), ok: false });
+      }
+  });
+}
+
+function answerRegistrar(answers: Map<string, AskHandler>) {
+  return function answer(name: string, handler: AskHandler) {
+    const key = text(name);
+    if (!key || typeof handler !== "function") return () => {};
+    answers.set(key, handler);
+    return () => {
+      if (answers.get(key) === handler) answers.delete(key);
+    };
+  };
+}
+
+function openSocket(namespace: string, options: ChannelClientOptions) {
+  return io(`${text(options.url)}${namespace}`, {
       auth: options.auth,
       transports: ["websocket"],
       withCredentials: true,
       ...(options.socketOptions || {}),
   });
-  const listeners = new Map<string, Set<RoomListener>>();
-  const subscriptions = trackSubscriptions(socket);
-  const timeout = Number(options.ackTimeoutMs) || DEFAULT_ACK_TIMEOUT_MS;
-  socket.on("connect", () => listeners.forEach((_bucket, room) => socket.emit(SUBSCRIBE_EVENT, { room })));
-  socket.on(CHANGE_EVENT, (change: RoomChange) => dispatchChange(listeners, change));
-  const liveOptions = {
+}
+
+function liveOptionsOf(options: ChannelClientOptions, timeout: number) {
+  return {
     emitAck: emitWithAck,
     outboxLimit: Number(options.outboxLimit) || DEFAULT_OUTBOX_LIMIT,
     retryMs: Number(options.retryMs) || DEFAULT_RETRY_MS,
     timeoutMs: timeout,
   };
+}
+
+function createChannelClient(namespace: string, options: ChannelClientOptions, onClose: () => void): ChannelClient {
+  const socket = openSocket(namespace, options);
+  const listeners = new Map<string, Set<RoomListener>>();
+  const answers = new Map<string, AskHandler>();
+  const subscriptions = trackSubscriptions(socket);
+  bindAnswers(socket, answers);
+  const timeout = Number(options.ackTimeoutMs) || DEFAULT_ACK_TIMEOUT_MS;
+  socket.on("connect", () => listeners.forEach((_bucket, room) => socket.emit(SUBSCRIBE_EVENT, { room })));
+  socket.on(CHANGE_EVENT, (change: RoomChange) => dispatchChange(listeners, change));
+  const liveOptions = liveOptionsOf(options, timeout);
   const publisher = createPublisher(socket, liveOptions);
   const outbox = createOutbox(socket, liveOptions);
   return {
+    answer: answerRegistrar(answers),
     close() {
       socket.close();
       listeners.clear();
+      answers.clear();
       onClose();
     },
     connected: () => socket.connected,
@@ -190,6 +235,6 @@ function connectChannel(namespaceInput: string, options: ChannelClientOptions = 
 export { connectChannel };
 export { openRoom } from "./room.js";
 export type { OpenedRoom, OpenRoomOptions, RoomHandler } from "./room.js";
-export type { ChannelClient, ChannelClientOptions, RoomListener };
+export type { AskHandler, ChannelClient, ChannelClientOptions, RoomListener };
 export { QUERY_CHANGED_EVENT } from "#qkhazf8njk4y";
 export type { LiveReply, RoomChange, RoomReply } from "#qkhazf8njk4y";
