@@ -8,7 +8,7 @@
     }
   },
   "name": "@trebired/sockets",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Socket channels for Trebired apps: one namespace per system with its own connection guard, rooms with permission checks, snapshots and requests, declared inbound events, live state, reliable events, presence, and revocation, plus a client for browsers and Bun.",
   "type": "module",
   "private": false,

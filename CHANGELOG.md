@@ -4,8 +4,7 @@ All notable changes to `@trebired/sockets` will be documented here.
 
 This project follows semantic versioning once published.
 
-## Unreleased
-
+## 0.3.1
 - Added server-to-client questions. `channel.ask(filter, name, payload, { timeoutMs })` sends a question to the newest socket that `filter` accepts and resolves to the client's answer, `{ ok: true, data }`, or to `{ ok: false, error }` (`no-socket`, `timeout`, `unknown-ask` or the handler's error). The client registers handlers with `answer(name, handler)`; the handler's return value, awaited, is the answer.
 
 ## 0.3.0
